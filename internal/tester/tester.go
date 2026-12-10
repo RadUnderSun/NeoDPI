@@ -1,15 +1,21 @@
 package tester
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
+	"io"
 	"log"
 	"math"
+	"net"
+	"net/http"
 	"os/exec"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/proxy"
 )
 
 type StrategyResult struct {
@@ -47,48 +53,69 @@ func checkDomainCurl(domain, proxyHost string, timeout float64) checkResult {
 		maxTime = 2.5
 	}
 
-	args := []string{
-		"-4", "-k", "-s", "-S",
-		"--range", "0-65535",
-		"-o", "/dev/null",
-		"--connect-timeout", fmt.Sprintf("%.1f", connectTimeout),
-		"--max-time", fmt.Sprintf("%.1f", maxTime),
-		"-A", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-		"-w", "%{http_code} %{time_total} %{size_download}",
-	}
-	if !isDirect {
-		args = append(args, "--socks5-hostname", proxyHost)
-	}
-	args = append(args, url)
-
 	mode := "DIRECT"
 	if !isDirect {
 		mode = fmt.Sprintf("PROXY(%s)", proxyHost)
 	}
 
-	cmd := exec.Command("curl", args...)
-	output, err := cmd.Output()
-	if err != nil {
-		shortErr := err.Error()
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			stderr := string(exitErr.Stderr)
-			if stderr != "" {
-				lines := strings.Split(stderr, "\n")
-				shortErr = lines[0]
-			}
+	dialer := &net.Dialer{
+		Timeout: time.Duration(connectTimeout * float64(time.Second)),
+	}
+
+	transport := &http.Transport{
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+		DisableKeepAlives: true,
+	}
+
+	if isDirect {
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp4", addr)
 		}
-		log.Printf("[%s] FAIL | %s -> %s", mode, domain, shortErr)
-		return checkResult{domain: domain, ok: false, errMsg: fmt.Sprintf("%s: %s", domain, shortErr)}
+	} else {
+		socksDialer, err := proxy.SOCKS5("tcp", proxyHost, nil, dialer)
+		if err != nil {
+			log.Printf("[%s] FAIL | %s -> %v", mode, domain, err)
+			return checkResult{domain: domain, ok: false, errMsg: fmt.Sprintf("%s: %v", domain, err)}
+		}
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return socksDialer.Dial("tcp", addr)
+		}
 	}
 
-	parts := strings.Fields(strings.TrimSpace(string(output)))
-	if len(parts) < 3 {
-		return checkResult{domain: domain, ok: false, errMsg: domain + ": bad output"}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   time.Duration(maxTime * float64(time.Second)),
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 
-	code, _ := strconv.Atoi(parts[0])
-	sec, _ := strconv.ParseFloat(parts[1], 64)
-	sizeBytes, _ := strconv.Atoi(parts[2])
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		log.Printf("[%s] FAIL | %s -> %v", mode, domain, err)
+		return checkResult{domain: domain, ok: false, errMsg: fmt.Sprintf("%s: %v", domain, err)}
+	}
+
+	req.Header.Set("Range", "bytes=0-65535")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("[%s] FAIL | %s -> %v", mode, domain, err)
+		return checkResult{domain: domain, ok: false, errMsg: fmt.Sprintf("%s: %v", domain, err)}
+	}
+	defer resp.Body.Close()
+
+	written, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
+	sec := time.Since(start).Seconds()
+	code := resp.StatusCode
+	sizeBytes := int(written)
+
+	if err != nil && sizeBytes == 0 {
+		log.Printf("[%s] FAIL | %s -> %v", mode, domain, err)
+		return checkResult{domain: domain, ok: false, errMsg: fmt.Sprintf("%s: %v", domain, err)}
+	}
 
 	if code > 0 && code < 500 {
 		if isDirect && sizeBytes < 65536 {

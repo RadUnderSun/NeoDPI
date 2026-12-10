@@ -28,3 +28,5 @@ func (m *Manager) setWindows(pacURL string) {
 	internetSetOption.Call(0, 39, 0, 0)
 	internetSetOption.Call(0, 37, 0, 0)
 }
+
+func (m *Manager) setLinux(pacURL string) {}

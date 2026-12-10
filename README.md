@@ -2,46 +2,33 @@
 
 [ByeDPI](https://github.com/hufrea/byedpi) client.
 
-**Language | Язык**
-
-<details>
-<summary>🇷🇺 <b>Русский</b></summary>
-
-### Запуск (Linux)
-
-1. Клонируйте репозиторий
-
-2. Скомпилируйте:
-
-```bash
-mkdir -p build/bin && \
-go build -o build/neodpi . && \
-curl -sL https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64.tar.gz | tar -xz -C build/bin ciadpi-x86_64
-```
-
-3. Запустите (рут не требуется):
-
-```bash
-cd ./build && ./neodpi
-```
-
-4. Пользуйтесь. Надеюсь, вы разберётесь 🙏
-
-</details>
-
-<details open>
-<summary>🇬🇧 <b>English</b></summary>
-
-### Start (Linux)
+### Start
 
 1. Clone repo
 
 2. Compile:
 
 ```bash
-mkdir -p build/bin && \
-go build -o build/neodpi . && \
-curl -sL https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64.tar.gz | tar -xz -C build/bin ciadpi-x86_64
+go mod tidy
+go get golang.org/x/net/proxy
+```
+
+Linux
+
+```bash
+mkdir -p build/linux/bin && \
+go build -o build/linux/neodpi . && \
+curl -sL https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64.tar.gz | tar -xz -C build/linux/bin ciadpi-x86_64
+```
+
+Windows
+
+```bash
+mkdir -p build/win/bin && \
+GOOS=windows GOARCH=amd64 go build -o build/win/neodpi.exe . && \
+curl -sL https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64-w64.zip -o byedpi.zip && \
+unzip -j byedpi.zip "ciadpi.exe" -d build/win/bin/ && \
+rm byedpi.zip
 ```
 
 3. Run (No root required):

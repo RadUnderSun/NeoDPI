@@ -6,6 +6,8 @@ import (
 
 	"github.com/AlecAivazis/survey/v2"
 
+	"path/filepath"
+	"runtime"
 	"neodpi/internal/appctx"
 	"neodpi/internal/fileutils"
 	"neodpi/internal/menu"
@@ -20,9 +22,14 @@ var modes = map[string]string{
 }
 
 func Run() {
+	binName := "ciadpi-x86_64"
+	if runtime.GOOS == "windows" {
+		binName = "ciadpi.exe"
+	}
+
 	ctx := &appctx.AppContext{
 		Config: fileutils.LoadConfig(),
-		Runner: runner.NewRunner("bin/ciadpi-x86_64"),
+		Runner: runner.NewRunner(filepath.Join("bin", binName)),
 	}
 	defer func() {
 		if ctx.Runner.IsRunning() {
